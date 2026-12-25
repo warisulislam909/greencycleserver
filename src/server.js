@@ -56,6 +56,7 @@ async function move(req, from, changes, message) {
   return r;
 }
 
+app.get('/', (req, res) => res.send('GreenCycle API is running'));
 app.get('/api/categories', async (req, res) => res.json(await Category.find({ active: true })));
 app.get('/api/areas', async (req, res) => res.json(await Area.find({ active: true })));
 for (const [path, Model] of [['categories', Category], ['areas', Area]]) {
@@ -216,6 +217,7 @@ app.post('/api/ai/chat', auth('CUSTOMER'), async (req, res) => {
 app.use((err, req, res, next) => { console.error(err); const s = err.status || 500; res.status(s).json({ message: s < 500 ? err.message : 'Server error' }); });
 await mongoose.connect(MONGODB_URI);
 app.listen(PORT, () => console.log('API on', PORT));
+
 
 
 
