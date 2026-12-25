@@ -1,0 +1,2 @@
+{"name":"waste-api","type":"module","scripts":{"dev":"node --watch --env-file=.env src/server.js","start":"node src/server.js"},
+"dependencies":{"express":"^5","mongoose":"^8","cors":"^2","jose":"^5","stripe":"^17","@google/genai":"^1"}}
