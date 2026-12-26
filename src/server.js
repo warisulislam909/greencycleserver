@@ -5,7 +5,7 @@ import Stripe from 'stripe';
 import { randomUUID } from 'crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { GoogleGenAI } from '@google/genai';
-import { Category, Area, Request, Payment, Notification } from './models.js';
+import { Category, Area, Request, Payment, Notification, Center } from './models.js';
 
 const { CLIENT_URL, MONGODB_URI, PORT = 5000 } = process.env;
 const app = express();
@@ -58,13 +58,16 @@ async function move(req, from, changes, message) {
 
 app.get('/', (req, res) => res.send('GreenCycle API is running'));
 app.get('/api/categories', async (req, res) => res.json(await Category.find({ active: true })));
+app.get('/api/centers', auth(), async (req, res) => res.json(await Center.find({ active: true })));
 app.get('/api/areas', async (req, res) => res.json(await Area.find({ active: true })));
-for (const [path, Model] of [['categories', Category], ['areas', Area]]) {
+for (const [path, Model] of [['categories', Category], ['areas', Area], ['centers', Center]]) {
   app.get(`/api/admin/${path}`, auth('ADMIN'), async (req, res) => res.json(await Model.find()));
   app.post(`/api/admin/${path}`, auth('ADMIN'), async (req, res) => res.status(201).json(await Model.create(req.body)));
   app.patch(`/api/admin/${path}/:id`, auth('ADMIN'), async (req, res) => res.json(await Model.findByIdAndUpdate(req.params.id, req.body, { new: true, runValidators: true })));
   app.delete(`/api/admin/${path}/:id`, auth('ADMIN'), async (req, res) => {
-    const used = await Request.exists({ [path === 'areas' ? 'areaId' : 'items.categoryId']: req.params.id });
+    const key = { areas: 'areaId', categories: 'items.categoryId', centers: 'items.center' }[path];
+    const value = path === 'centers' ? (await Center.findById(req.params.id))?.name || fail(404, 'Not found') : req.params.id;
+    const used = await Request.exists({ [key]: value });
     used ? await Model.findByIdAndUpdate(req.params.id, { active: false }) : await Model.findByIdAndDelete(req.params.id);
     res.json({ deactivated: !!used });
   });
@@ -146,6 +149,7 @@ app.post('/api/requests/:id/recycle', auth('OPERATOR'), async (req, res) => {
   const { categoryId, recyclable, nonRecyclable, center, notes } = req.body;
   const i = r.items.find(i => String(i.categoryId) === categoryId) || fail(404, 'Category not found');
   if (!(recyclable >= 0 && nonRecyclable >= 0) || Math.abs(Number(recyclable) + Number(nonRecyclable) - i.actual) > 0.001) fail(400, 'Weights must add up to actual weight');
+  if (center && !await Center.exists({ name: String(center), active: true })) fail(400, 'Select an active recycling center');
   Object.assign(i, { recyclable, nonRecyclable, center, notes, processing: 'PROCESSED' });
   res.json(await r.save());
 });
@@ -202,6 +206,8 @@ app.get('/api/stats', auth('ADMIN', 'OPERATOR'), async (req, res) => {
     monthly: [{ $group: { _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } }, total: { $sum: 1 } } }, { $sort: { _id: 1 } }],
     status: [{ $group: { _id: '$status', count: { $sum: 1 } } }],
     category: [{ $unwind: '$items' }, { $group: { _id: '$items.name', collected: { $sum: '$items.actual' }, recycled: { $sum: '$items.recyclable' }, other: { $sum: '$items.nonRecyclable' } } }],
+    area: [{ $group: { _id: '$areaId', total: { $sum: 1 } } }, { $lookup: { from: 'areas', localField: '_id', foreignField: '_id', as: 'a' } }, { $project: { _id: { $first: '$a.name' }, total: 1 } }],
+    center: [{ $unwind: '$items' }, { $match: { 'items.center': { $nin: [null, ''] } } }, { $group: { _id: '$items.center', recycled: { $sum: '$items.recyclable' }, other: { $sum: '$items.nonRecyclable' } } }],
     revenue: [{ $match: { paymentStatus: 'PAID' } }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$updatedAt' } }, total: { $sum: '$finalFee' } } }]
   } }]);
   const [customers, operators] = await Promise.all(['CUSTOMER', 'OPERATOR'].map(role => users().countDocuments({ role })));
@@ -215,7 +221,7 @@ app.post('/api/ai/chat', auth('CUSTOMER'), async (req, res) => {
     config: { systemInstruction: `You are a recycling assistant. Accepted categories: ${names}. Never invent collection, payment or platform statistics.` } });
   res.json({ reply: out.text });
 });
-app.use((err, req, res, next) => { console.error(err); const s = err.status || 500; res.status(s).json({ message: s < 500 ? err.message : 'Server error' }); });
+app.use((err, req, res, next) => { console.error(err); if (err.code === 11000) err = { status: 409, message: 'That name already exists' }; else if (['ValidationError', 'CastError'].includes(err.name)) err = { status: 400, message: 'Please check the values you entered' }; const s = err.status || 500; res.status(s).json({ message: s < 500 ? err.message : 'Server error' }); });
 await mongoose.connect(MONGODB_URI);
 app.listen(PORT, () => console.log('API on', PORT));
 

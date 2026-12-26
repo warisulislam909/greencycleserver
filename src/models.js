@@ -3,6 +3,7 @@ const { Schema, model } = mongoose;
 const t = { timestamps: true };
 export const Category = model('Category', new Schema({ name:{type:String,required:true,unique:true}, description:String, image:{type:String,required:true}, examples:[String], price:{type:Number,required:true,min:0}, active:{type:Boolean,default:true} }, t));
 export const Area = model('Area', new Schema({ name:{type:String,required:true}, city:String, description:String, active:{type:Boolean,default:true} }, t));
+export const Center = model('Center', new Schema({ name:{type:String,required:true,unique:true}, city:String, description:String, active:{type:Boolean,default:true} }, t));
 export const Request = model('Request', new Schema({
   number:{type:String,unique:true}, customerId:String, customerName:String, operatorId:String,
   items:[{ categoryId:Schema.Types.ObjectId, name:String, price:Number, estimated:Number, actual:Number, description:String, image:String,
