@@ -197,8 +197,9 @@ app.delete('/api/admin/operators/:id', auth('ADMIN'), async (req, res) => {
 });
 app.get('/api/notifications', auth(), async (req, res) => res.json(await Notification.find({ userId: req.user.id }).sort('-createdAt').limit(30)));
 app.get('/api/admin/operators', auth('ADMIN'), async (req, res) => res.json(await users().find({ role: 'OPERATOR' }, { projection: { name: 1, email: 1, phone: 1, active: 1 } }).toArray()));
-app.get('/api/stats', auth('ADMIN'), async (req, res) => {
-  const [result] = await Request.aggregate([{ $facet: {
+app.get('/api/stats', auth('ADMIN', 'OPERATOR'), async (req, res) => {
+  const [result] = await Request.aggregate([{ $match: scope(req.user) }, { $facet: {
+    monthly: [{ $group: { _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } }, total: { $sum: 1 } } }, { $sort: { _id: 1 } }],
     status: [{ $group: { _id: '$status', count: { $sum: 1 } } }],
     category: [{ $unwind: '$items' }, { $group: { _id: '$items.name', collected: { $sum: '$items.actual' }, recycled: { $sum: '$items.recyclable' }, other: { $sum: '$items.nonRecyclable' } } }],
     revenue: [{ $match: { paymentStatus: 'PAID' } }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$updatedAt' } }, total: { $sum: '$finalFee' } } }]
