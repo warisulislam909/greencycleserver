@@ -101,7 +101,8 @@ app.get('/api/requests', auth(), async (req, res) => {
 app.get('/api/requests/:id', auth(), async (req, res) => {
   const r = await Request.findOne({ _id: req.params.id, ...scope(req.user) }) || fail(404, 'Not found');
   const operator = r.operatorId ? await users().findOne({ _id: new mongoose.Types.ObjectId(r.operatorId) }, { projection: { _id: 0, name: 1, phone: 1 } }) : null;
-  res.json({ ...r.toObject(), operator });
+  const customer = await users().findOne({ _id: new mongoose.Types.ObjectId(r.customerId) }, { projection: { _id: 0, name: 1, email: 1, phone: 1 } });
+  res.json({ ...r.toObject(), operator, customer });
 });
 app.post('/api/requests/:id/cancel', auth('CUSTOMER','ADMIN'), async (req, res) => res.json(await move(req, ['REQUESTED','APPROVED','SCHEDULED'], { status: 'CANCELLED' })));
 app.post('/api/requests/:id/assign', auth('ADMIN'), async (req, res) => {
