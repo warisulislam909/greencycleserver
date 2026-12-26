@@ -138,12 +138,22 @@ app.post('/api/requests/:id/pay', auth('CUSTOMER'), async (req, res) => {
     if (old.status === 'open') return res.json({ url: old.url });
     if (old.payment_status === 'paid') { await markPaid(old); fail(409, 'Already paid'); }
   }
-  const back = `${CLIENT_URL}/dashboard?payment=`;
-  const s = await stripe.checkout.sessions.create({ mode: 'payment', metadata: { requestId: r.id }, success_url: back + 'processing', cancel_url: back + 'cancelled',
+  const back = `${CLIENT_URL}/dashboard/payments/result?request=${r.id}`;
+  const s = await stripe.checkout.sessions.create({ mode: 'payment', metadata: { requestId: r.id }, success_url: back, cancel_url: back + '&cancelled=1',
     line_items: [{ quantity: 1, price_data: { currency: 'bdt', unit_amount: Math.round(r.finalFee * 100), product_data: { name: r.number } } }] },
     { idempotencyKey: `${r.id}-${r.sessionId || 'first'}` });
   await r.updateOne({ sessionId: s.id, paymentStatus: 'PENDING' });
   res.json({ url: s.url });
+});
+app.post('/api/requests/:id/verify', auth('CUSTOMER'), async (req, res) => {
+  const q = { _id: req.params.id, ...scope(req.user) };
+  const r = await Request.findOne(q) || fail(404, 'Not found');
+  if (r.sessionId && r.status === 'AWAITING_PAYMENT') {
+    const s = await stripe.checkout.sessions.retrieve(r.sessionId);
+    await markPaid(s);
+    if (s.status === 'expired') await Request.updateOne({ _id: r._id, status: 'AWAITING_PAYMENT' }, { paymentStatus: 'FAILED' });
+  }
+  res.json(await Request.findOne(q));
 });
 app.post('/api/requests/:id/recycle', auth('OPERATOR'), async (req, res) => {
   const r = await Request.findOne({ _id: req.params.id, ...scope(req.user), status: 'PAID' }) || fail(409, 'Payment required first');
