@@ -222,6 +222,7 @@ app.get('/api/stats', auth('ADMIN', 'OPERATOR'), async (req, res) => {
     revenue: [{ $match: { paymentStatus: 'PAID' } }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$updatedAt' } }, total: { $sum: '$finalFee' } } }]
   } }]);
   const [customers, operators] = await Promise.all(['CUSTOMER', 'OPERATOR'].map(role => users().countDocuments({ role })));
+  if (req.user.role === 'ADMIN') result.revenue = await Payment.aggregate([{ $match: { status: 'PAID' } }, { $group: { _id: { $dateToString: { format: '%Y-%m', date: '$createdAt' } }, total: { $sum: '$amount' } } }]);
   res.json({ ...result, customers, operators });
 });
 app.post('/api/ai/chat', auth('CUSTOMER'), async (req, res) => {
@@ -238,7 +239,7 @@ app.post('/api/ai/chat', auth('CUSTOMER'), async (req, res) => {
   if (!r.ok) fail(502, r.status + ' ' + data.error?.message);
   res.json({ reply: data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || 'No answer. Try again.' });
 });
-app.use((err, req, res, next) => { console.error(err); if (err.code === 11000) err = { status: 409, message: 'That name already exists' }; else if (['ValidationError', 'CastError'].includes(err.name)) err = { status: 400, message: 'Please check the values you entered' }; const s = err.status || 500; res.status(s).json({ message: req.path === '/api/ai/chat' ? 'AI error: ' + String(err.message).slice(0, 300) : s < 500 ? err.message : 'Server error' }); });
+app.use((err, req, res, next) => { console.error(err); if (err.code === 11000) err = { status: 409, message: 'That name already exists' }; else if (['ValidationError', 'CastError'].includes(err.name)) err = { status: 400, message: 'Please check the values you entered' }; const s = err.status || 500; res.status(s).json({ message: req.path === '/api/ai/chat' && s >= 500 ? 'The assistant is busy. Please try again.' : s < 500 ? err.message : 'Server error' }); });
 await mongoose.connect(MONGODB_URI);
 app.listen(PORT, () => console.log('API on', PORT));
 
