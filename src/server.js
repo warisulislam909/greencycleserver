@@ -228,8 +228,15 @@ app.post('/api/ai/chat', auth('CUSTOMER'), async (req, res) => {
   const message = String(req.body.message || '').slice(0, 1000);
   if (!message) fail(400, 'Type a question');
   const names = (await Category.find({ active: true })).map(c => c.name).join(', ');
-  const out = await new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }).models.generateContent({ model: process.env.GEMINI_MODEL, contents: message,
-  config: { systemInstruction: `You are a recycling assistant. Accepted categories: ${names}. Never invent collection, payment or platform statistics. Reply in the language the user writes in or asks for. Use plain text without markdown. Keep answers under 80 words.` } });
+  const text = 'You are a recycling assistant. Reply briefly in the language of the user. Accepted categories: ' + names + '. To request a pickup: log in, choose categories, enter weights and address, review, submit. Never invent collection, payment or platform statistics.';
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models/' + String(process.env.GEMINI_MODEL).trim() + ':generateContent';
+  const r = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(20000),
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': String(process.env.GEMINI_API_KEY).trim() },
+    body: JSON.stringify({ systemInstruction: { parts: [{ text }] }, contents: [{ role: 'user', parts: [{ text: message }] }] })
+  }).catch(e => fail(502, e.name));
+  const data = await r.json();
+  if (!r.ok) fail(502, r.status + ' ' + data.error?.message);
+  res.json({ reply: data.candidates?.[0]?.content?.parts?.map(p => p.text || '').join('') || 'No answer. Try again.' });
 });
 app.use((err, req, res, next) => { console.error(err); if (err.code === 11000) err = { status: 409, message: 'That name already exists' }; else if (['ValidationError', 'CastError'].includes(err.name)) err = { status: 400, message: 'Please check the values you entered' }; const s = err.status || 500; res.status(s).json({ message: req.path === '/api/ai/chat' ? 'AI error: ' + String(err.message).slice(0, 300) : s < 500 ? err.message : 'Server error' }); });
 await mongoose.connect(MONGODB_URI);
