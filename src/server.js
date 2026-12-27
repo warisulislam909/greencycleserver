@@ -231,9 +231,10 @@ app.post('/api/ai/chat', auth('CUSTOMER'), async (req, res) => {
   const out = await new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY }).models.generateContent({ model: process.env.GEMINI_MODEL, contents: message,
   config: { systemInstruction: `You are a recycling assistant. Accepted categories: ${names}. Never invent collection, payment or platform statistics. Reply in the language the user writes in or asks for. Use plain text without markdown. Keep answers under 80 words.` } });
 });
-app.use((err, req, res, next) => { console.error(err); if (err.code === 11000) err = { status: 409, message: 'That name already exists' }; else if (['ValidationError', 'CastError'].includes(err.name)) err = { status: 400, message: 'Please check the values you entered' }; const s = err.status || 500; res.status(s).json({ message: s < 500 ? err.message : 'Server error' }); });
+app.use((err, req, res, next) => { console.error(err); if (err.code === 11000) err = { status: 409, message: 'That name already exists' }; else if (['ValidationError', 'CastError'].includes(err.name)) err = { status: 400, message: 'Please check the values you entered' }; const s = err.status || 500; res.status(s).json({ message: req.path === '/api/ai/chat' ? 'AI error: ' + String(err.message).slice(0, 300) : s < 500 ? err.message : 'Server error' }); });
 await mongoose.connect(MONGODB_URI);
 app.listen(PORT, () => console.log('API on', PORT));
+
 
 
 
